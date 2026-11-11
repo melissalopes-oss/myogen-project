@@ -1,26 +1,45 @@
-# Parâmetros da condição NORMAL (saudável)
-# Tabela 1
-
+# ============================================================
+# Parâmetros da Condição NORMAL (Saudável) - Tabela 1
+# ============================================================
 condicao: "Normal"
 
+# Força e Recrutamento
 forca_minima_N: 0.04
 forca_maxima_N: 4.0
-razao_forca: 100.0  # forca_maxima_N / forca_minima_N -> equivalente ao recruitment_range do MyoGen
+razao_forca: 100.0
 
-# No artigo: tempo de contração mínimo/máximo (ms)
-# No MyoGen: 'longest_duration_rise_time__ms' corresponde ao tempo de
-# contração da unidade motora MAIS LENTA -> usar o valor MÁXIMO da tabela
+# Tempo de contração (ms)
 tempo_contracao_minimo_ms: 25
-tempo_contracao_maximo_ms: 110   # -> vai para longest_duration_rise_time__ms
-fator_espalhamento_tempo: 3.0    # contraction_time_range_factor (não está na Tabela 1; valor padrão do MyoGen)
+tempo_contracao_maximo_ms: 110
+fator_espalhamento_tempo: 3.0
 
-# --- Motoneurônio (velocidade de condução do nervo) ---
-velocidade_conducao_minima_m_s: 44
-velocidade_conducao_maxima_m_s: 53
+# Condução nervosa (m/s)
+velocidade_conducao_minima_m_s: 44.0
+velocidade_conducao_maxima_m_s: 53.0
 
-# --- Comando descendente (drive cortical) ---
+# Comando descendente e População
 numero_neuronios_corticoespinhais: 400
-
-# Parâmetros fixos
 numero_motoneuronios: 250
-seeed: 1
+
+# --- Controle de Execuções e Seed ---
+simulacao:
+  execucoes: 5          # Quantidade de voluntários virtuais a rodar
+  seed_inicial: 1       # Semente inicial (1, 2, 3...)
+  duracao_s: 5.0        # Duração da simulação em segundos
+  salvar_figuras: true  # Salva o PNG
+
+# --- Grade de Eletrodos de Alta Densidade (HD-sEMG) ---
+eletrodos:
+  linhas: 5
+  colunas: 5
+  distancia_intereletrodo_mm: 5.0
+  raio_eletrodo_mm: 1.0
+  modo_diferenciacao: "monopolar"
+  frequencia_amostragem_hz: 2048.0
+
+# --- Parâmetros Anatômicos do Músculo ---
+musculo:
+  raio_musculo_mm: 4.9
+  densidade_fibras_mm2: 400.0
+  raio_osso_mm: 1.0
+  espessura_gordura_mm: 3.0

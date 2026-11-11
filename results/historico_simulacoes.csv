@@ -1,0 +1,3 @@
+data_hora,condicao,seed,total_motoneuronios,motoneuronios_ativos,porcentagem_ativos,taxa_media_mn_hz,duracao_simulacao_s,arquivo_spikes,arquivo_grafico
+2026-11-11 17:48:15,DPN,1,250,235,94.0,14.73,5.0,sine_dd_spike_trains_dpn_seed1.pkl,grafico_dpn_seed1.png
+2026-11-11 17:50:32,DPN,2,250,237,94.8,14.48,5.0,sine_dd_spike_trains_dpn_seed2.pkl,grafico_dpn_seed2.png

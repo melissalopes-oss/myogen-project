@@ -1,28 +1,45 @@
-# Parâmetros da condição DPN (neuropatia diabética periférica)
-# Baseado na Tabela 1 do artigo
-
+# ============================================================
+# Parâmetros da Condição DPN (Neuropatia Diabética) - Tabela 1
+# ============================================================
 condicao: "DPN"
 
-# Unidade motora (força e tempo de contração)
-# Reduzidos por um fator de 1.4 em relação ao Normal
+# Força e Recrutamento (reduzidos por fator 1.4)
 forca_minima_N: 0.0286
 forca_maxima_N: 2.86
-razao_forca: 100.0  # a RAZÃO entre força mínima e máxima se mantém igual ao Normal
+razao_forca: 100.0
 
-# Tempo de contração AUMENTADO pelo mesmo fator de 1.4 (unidades mais lentas)
+# Tempo de contração aumentado por fator 1.4 (unidades lentas)
 tempo_contracao_minimo_ms: 35
-tempo_contracao_maximo_ms: 154   # -> vai para longest_duration_rise_time__ms
-fator_espalhamento_tempo: 3.0    # mesmo valor do Normal
+tempo_contracao_maximo_ms: 154
+fator_espalhamento_tempo: 3.0
 
-# --- Motoneurônio (velocidade de condução do nervo) ---
-# Reduzida por um fator de 0.85 em relação ao Normal
+# Condução nervosa reduzida por fator 0.85 (m/s)
 velocidade_conducao_minima_m_s: 37.4
 velocidade_conducao_maxima_m_s: 45.05
 
-# --- Comando descendente (drive cortical) ---
-# Reduzido pela metade (400 -> 200) em relação ao Normal
+# Comando descendente reduzido pela metade (400 -> 200)
 numero_neuronios_corticoespinhais: 200
-
-#Parâmetros fixos
 numero_motoneuronios: 250
-seed: 2
+
+# --- Controle de Execuções e Seed ---
+simulacao:
+  execucoes: 2         # Quantidade de voluntários virtuais a rodar
+  seed_inicial: 1       # Semente inicial (1, 2, 3...)
+  duracao_s: 5.0        # Duração da simulação em segundos
+  salvar_figuras: true  # Salva o PNG
+
+# --- Grade de Eletrodos de Alta Densidade (HD-sEMG) ---
+eletrodos:
+  linhas: 5
+  colunas: 5
+  distancia_intereletrodo_mm: 5.0
+  raio_eletrodo_mm: 1.0
+  modo_diferenciacao: "monopolar"
+  frequencia_amostragem_hz: 2048.0
+
+# --- Parâmetros Anatômicos do Músculo ---
+musculo:
+  raio_musculo_mm: 4.9
+  densidade_fibras_mm2: 400.0
+  raio_osso_mm: 1.0
+  espessura_gordura_mm: 3.0
