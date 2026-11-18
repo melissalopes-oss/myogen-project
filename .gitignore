@@ -8,3 +8,7 @@ wheels/
 
 # Virtual environments
 .venv
+
+# Dados pesados de simulação (não subir para o GitHub)
+*.pkl
+results/*.pkl

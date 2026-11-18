@@ -1,5 +1,6 @@
 """
-Simulação do Comando Descendente e População de Motoneurônios
+Simulação do Comando Descendente e População de Motoneurônios (MyoGen).
+Protocolo Realista: Contração Isométrica Trapezoidal (Favretto et al. 2023).
 Suporte a execuções em lote (batch), sementes automáticas e registro em CSV.
 """
 
@@ -25,6 +26,56 @@ from myogen.utils.nmodl import load_nmodl_mechanisms
 from myogen.utils.types import pps
 
 plt.style.use("fivethirtyeight")
+
+
+def gerar_perfil_drive(cfg_cmd: dict, timestep: pq.Quantity) -> tuple[np.ndarray, np.ndarray, float]:
+    """
+    Gera o sinal do comando descendente com base no YAML.
+    Suporta perfil trapezoidal (isométrico Favretto et al. 2023) ou senoidal.
+    """
+    tipo = cfg_cmd.get("tipo", "trapezoidal").lower()
+    ruido_std = cfg_cmd.get("ruido_std", 1.0)
+
+    if tipo == "trapezoidal":
+        t_subida = cfg_cmd.get("tempo_subida_s", 1.0)
+        t_plato = cfg_cmd.get("tempo_plato_s", 3.0)
+        t_descida = cfg_cmd.get("tempo_descida_s", 1.0)
+        duracao_total_s = t_subida + t_plato + t_descida
+
+        dt_s = float(timestep.rescale(pq.s).magnitude)
+        time_s = np.arange(0, duracao_total_s, dt_s)
+        nivel_plato = cfg_cmd.get("nivel_platô_pps", cfg_cmd.get("nivel_plato_pps", 35.0))
+
+        drive_raw = np.zeros_like(time_s)
+        for i, t in enumerate(time_s):
+            if t < t_subida:
+                drive_raw[i] = (t / t_subida) * nivel_plato
+            elif t < t_subida + t_plato:
+                drive_raw[i] = nivel_plato
+            elif t < duracao_total_s:
+                t_rel = t - (t_subida + t_plato)
+                drive_raw[i] = nivel_plato * (1.0 - (t_rel / t_descida))
+            else:
+                drive_raw[i] = 0.0
+
+        # Adiciona variabilidade biológica estocástica
+        ruido = get_random_generator().normal(0, ruido_std, size=len(time_s))
+        drive_final = np.clip(drive_raw + ruido, 0, None)
+        return time_s, drive_final, duracao_total_s
+
+    else:
+        # Modo senoidal clássico (fallback)
+        freq_hz = cfg_cmd.get("frequencia_hz", 1.0)
+        offset = cfg_cmd.get("offset_pps", 32.5)
+        amplitude = cfg_cmd.get("amplitude_pps", 32.5)
+        duracao_total_s = cfg_cmd.get("duracao_s", 5.0)
+
+        dt_s = float(timestep.rescale(pq.s).magnitude)
+        time_s = np.arange(0, duracao_total_s, dt_s)
+        drive_raw = offset + amplitude * np.sin(2 * np.pi * freq_hz * time_s)
+        ruido = get_random_generator().normal(0, ruido_std, size=len(time_s))
+        drive_final = np.clip(drive_raw + ruido, 0, None)
+        return time_s, drive_final, duracao_total_s
 
 
 def population_psth(spiketrains, bin_size):
@@ -53,6 +104,7 @@ def registrar_no_csv(caminho_csv: Path, dados: dict):
         "data_hora",
         "condicao",
         "seed",
+        "tipo_drive",
         "total_motoneuronios",
         "motoneuronios_ativos",
         "porcentagem_ativos",
@@ -71,8 +123,11 @@ def registrar_no_csv(caminho_csv: Path, dados: dict):
 def executar_uma_rodada(parametros: dict, seed: int, salvar_figuras: bool, save_path: Path):
     """Executa uma única simulação com uma semente específica."""
     condicao_nome = parametros["condicao"]
+    cfg_cmd = parametros.get("comando_descendente", {})
+    tipo_drive = cfg_cmd.get("tipo", "trapezoidal")
+
     print(f"\n{'='*60}")
-    print(f"Rodando {condicao_nome} | Seed: {seed}")
+    print(f"Rodando {condicao_nome} | Seed: {seed} | Drive: {tipo_drive}")
     print(f"{'='*60}")
 
     # Configura semente aleatória
@@ -106,29 +161,12 @@ def executar_uma_rodada(parametros: dict, seed: int, salvar_figuras: bool, save_
         poisson_batch_size=parametros["numero_neuronios_corticoespinhais"],
     )
 
-    # 2. Estímulo descendente senoidal
-    duracao_s = parametros.get("simulacao", {}).get("duracao_s", 5.0)
-    simulation_time = duracao_s * 1000 * pq.ms
-    time_points = int(simulation_time / timestep)
+    # 2. Comando Descendente Realista (Trapezoidal ou Senoidal)
+    time_s, drive_vals, duracao_total_s = gerar_perfil_drive(cfg_cmd, timestep)
+    simulation_time = duracao_total_s * 1000.0 * pq.ms
 
-    dd_offset__pps = 32.5 * pps
-    dd_amplitude__pps = 32.5 * pps
-    frequency_hz = 1.0
-
-    time_array = np.linspace(0, simulation_time.magnitude, time_points) * pq.ms
-    time_s = time_array.rescale(pq.s).magnitude
-
-    offset_value = dd_offset__pps.magnitude.item()
-    amplitude_value = dd_amplitude__pps.magnitude.item()
-    sine_drive_raw = offset_value + amplitude_value * np.sin(2 * np.pi * frequency_hz * time_s)
-
-    sine_drive_raw = np.clip(sine_drive_raw, 0, None)
-    noise_raw = np.clip(get_random_generator().normal(0, 1.0, size=time_points), 0, None)
-    sine_drive_raw = sine_drive_raw + noise_raw
-    sine_drive = sine_drive_raw * pps
-
-    sine_drive_signal = AnalogSignal(
-        signal=sine_drive, sampling_period=timestep.rescale(pq.s)
+    drive_signal = AnalogSignal(
+        signal=drive_vals * pps, sampling_period=timestep.rescale(pq.s)
     )
 
     # Conexões de Rede
@@ -168,7 +206,7 @@ def executar_uma_rodada(parametros: dict, seed: int, salvar_figuras: bool, save_
         bar_format="{l_bar}{bar}| {n:.2f}/{total:.2f} ms [{elapsed}<{remaining}, {rate_fmt}]",
     ) as pbar:
         while h.t < h.tstop:
-            current_drive_qty = sine_drive_signal[min(step_counter, len(sine_drive_signal) - 1)]
+            current_drive_qty = drive_signal[min(step_counter, len(drive_signal) - 1)]
             current_drive_val = float(current_drive_qty.magnitude)
 
             for dd_cell in descending_drive_pool:
@@ -183,7 +221,7 @@ def executar_uma_rodada(parametros: dict, seed: int, salvar_figuras: bool, save_
             pbar.update(float(timestep))
 
     # 4. Empacotamento em Neo
-    spike_train_block = Block(name=f"Sinusoidal DD Spike Trains - {condicao_nome} - Seed {seed}")
+    spike_train_block = Block(name=f"Drive Spike Trains - {condicao_nome} - Seed {seed}")
     dd_segment = Segment(name="Descending Drive")
     dd_segment.spiketrains = [
         SpikeTrain(
@@ -209,10 +247,11 @@ def executar_uma_rodada(parametros: dict, seed: int, salvar_figuras: bool, save_
     ]
     spike_train_block.segments.append(mn_segment)
 
-    # Salva arquivo de spikes individual com a seed e arquivo padrão
-    arquivo_spikes_seed = f"sine_dd_spike_trains_{condicao_nome.lower()}_seed{seed}.pkl"
+    # Salva arquivos de disparos
+    arquivo_spikes_seed = f"spike_trains_{condicao_nome.lower()}_seed{seed}.pkl"
     joblib.dump(spike_train_block, save_path / arquivo_spikes_seed)
 
+    # Arquivo padrão para alimentar o HD-sEMG
     arquivo_spikes_padrao = f"sine_dd_spike_trains_{condicao_nome.lower()}.pkl"
     joblib.dump(spike_train_block, save_path / arquivo_spikes_padrao)
 
@@ -222,7 +261,7 @@ def executar_uma_rodada(parametros: dict, seed: int, salvar_figuras: bool, save_
     active_mn_count = len(mn_com_disparo)
     porcentagem_ativos = (active_mn_count / total_mn) * 100.0
 
-    taxas = [len(st) / (duracao_s) for st in mn_com_disparo]
+    taxas = [len(st) / duracao_total_s for st in mn_com_disparo]
     taxa_media_hz = float(np.mean(taxas)) if len(taxas) > 0 else 0.0
 
     print(f"\n[RESULTADO] Motoneurônios ativos: {active_mn_count}/{total_mn} ({porcentagem_ativos:.1f}%)")
@@ -230,16 +269,16 @@ def executar_uma_rodada(parametros: dict, seed: int, salvar_figuras: bool, save_
 
     # 6. Geração e Salvamento da Figura
     fig, axes = plt.subplots(4, 1, figsize=(15, 12), sharex=True)
+    titulo_tipo = "Isométrico Trapezoidal (30% CVM)" if tipo_drive == "trapezoidal" else "Senoidal"
     fig.suptitle(
-        f"Simulação Artigo: Condição {condicao_nome} | Seed {seed}",
+        f"Simulação Artigo: {condicao_nome} | {titulo_tipo} | Seed {seed}",
         fontsize=16,
         fontweight="bold",
     )
 
-    axes[0].plot(time_s, sine_drive_signal, "b-", linewidth=2, label="DD Input (senoide)")
-    axes[0].axhline(offset_value, color="r", linestyle="--", alpha=0.7, label="Offset (média)")
-    axes[0].set_ylabel("Drive (Hz)")
-    axes[0].set_title(f"Descending Drive Senoidal ({frequency_hz} Hz)")
+    axes[0].plot(time_s, drive_vals, "b-", linewidth=2, label="Drive Cortical (pps)")
+    axes[0].set_ylabel("Drive (pps)")
+    axes[0].set_title(f"Perfil de Comando Descendente ({tipo_drive.capitalize()})")
     axes[0].legend()
     axes[0].grid(True, alpha=0.3)
 
@@ -277,12 +316,12 @@ def executar_uma_rodada(parametros: dict, seed: int, salvar_figuras: bool, save_
     axes[3].plot(bin_centers_s, mn_rates_binned, "r-", linewidth=2, label="MN Population", alpha=0.8)
     axes[3].set_xlabel("Time (s)")
     axes[3].set_ylabel("Population Rate (Hz)")
-    axes[3].set_title("Population Firing Rates Over Time")
+    axes[3].set_title("Taxa de Disparo da População ao Longo do Tempo")
     axes[3].legend()
     axes[3].grid(True, alpha=0.3)
 
     for ax in axes:
-        ax.set_xlim(0, duracao_s)
+        ax.set_xlim(0, duracao_total_s)
 
     plt.tight_layout()
 
@@ -291,23 +330,24 @@ def executar_uma_rodada(parametros: dict, seed: int, salvar_figuras: bool, save_
         fig.savefig(save_path / arquivo_grafico, dpi=150)
         print(f"[OK] Gráfico salvo em: results/{arquivo_grafico}")
 
-    # Se estiver rodando apenas 1 simulação manual, abre a janela; se for lote, fecha para seguir
-    if parametros.get("simulacao", {}).get("execucoes", 1) == 1:
+    num_total_execucoes = parametros.get("simulacao", {}).get("execucoes", 1)
+    if num_total_execucoes == 1:
         plt.show()
     else:
         plt.close(fig)
 
-    # 7. Registra os dados no CSV
+    # 7. Registra no CSV
     caminho_csv = save_path / "historico_simulacoes.csv"
     registro = {
         "data_hora": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "condicao": condicao_nome,
         "seed": seed,
+        "tipo_drive": tipo_drive,
         "total_motoneuronios": total_mn,
         "motoneuronios_ativos": active_mn_count,
         "porcentagem_ativos": round(porcentagem_ativos, 2),
         "taxa_media_mn_hz": round(taxa_media_hz, 2),
-        "duracao_simulacao_s": duracao_s,
+        "duracao_simulacao_s": duracao_total_s,
         "arquivo_spikes": arquivo_spikes_seed,
         "arquivo_grafico": arquivo_grafico,
     }
@@ -316,7 +356,7 @@ def executar_uma_rodada(parametros: dict, seed: int, salvar_figuras: bool, save_
 
 
 def rodar_simulacao(caminho_yaml: str):
-    """Lê o YAML e executa a bateria de simulações com sementes automáticas."""
+    """Lê o YAML e executa a bateria de simulações."""
     parametros = carregar_parametros(caminho_yaml)
     load_nmodl_mechanisms()
 
@@ -325,7 +365,7 @@ def rodar_simulacao(caminho_yaml: str):
 
     config_sim = parametros.get("simulacao", {})
     num_execucoes = config_sim.get("execucoes", 1)
-    seed_inicial = config_sim.get("seed_inicial", parametros.get("seed", 1))
+    seed_inicial = config_sim.get("seed_inicial", 1)
     salvar_figuras = config_sim.get("salvar_figuras", True)
 
     print(f"\n{'#'*60}")
@@ -346,11 +386,11 @@ def rodar_simulacao(caminho_yaml: str):
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         print("Uso correto: uv run python simular_artigo.py <arquivo.yaml>")
-        print("Exemplo: uv run python simular_artigo.py results/parametros_normal.yaml")
+        print("Exemplo: uv run python simular_artigo.py settings/parametros_normal.yaml")
         sys.exit(1)
 
     caminho = sys.argv[1]
     rodar_simulacao(caminho)
 
-#uv run python exemplos/meus_exemplos/simular_artigo.py results/parametros_normal.yaml
-#uv run python exemplos/meus_exemplos/simular_artigo.py results/parametros_dpn.yaml
+#uv run python exemplos/meus_exemplos/simular_artigo.py settings/parametros_dpn.yaml
+#uv run python exemplos/meus_exemplos/simular_artigo.py settings/parametros_normal.yaml

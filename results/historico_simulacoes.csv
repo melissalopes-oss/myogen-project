@@ -1,3 +1,5 @@
-data_hora,condicao,seed,total_motoneuronios,motoneuronios_ativos,porcentagem_ativos,taxa_media_mn_hz,duracao_simulacao_s,arquivo_spikes,arquivo_grafico
-2026-11-11 17:48:15,DPN,1,250,235,94.0,14.73,5.0,sine_dd_spike_trains_dpn_seed1.pkl,grafico_dpn_seed1.png
-2026-11-11 17:50:32,DPN,2,250,237,94.8,14.48,5.0,sine_dd_spike_trains_dpn_seed2.pkl,grafico_dpn_seed2.png
+data_hora,condicao,seed,tipo_drive,total_motoneuronios,motoneuronios_ativos,porcentagem_ativos,taxa_media_mn_hz,duracao_simulacao_s,arquivo_spikes,arquivo_grafico
+2026-11-17 20:29:24,DPN,1,trapezoidal,250,190,76.0,12.46,5.0,spike_trains_dpn_seed1.pkl,grafico_dpn_seed1.png
+2026-11-17 20:30:58,DPN,2,trapezoidal,250,195,78.0,11.88,5.0,spike_trains_dpn_seed2.pkl,grafico_dpn_seed2.png2026-11-17 21:14:09,Normal,1,trapezoidal,250,249,99.6,25.42,5.0,spike_trains_normal_seed1.pkl,grafico_normal_seed1.png
+2026-11-17 21:16:17,Normal,2,trapezoidal,250,248,99.2,25.38,5.0,spike_trains_normal_seed2.pkl,grafico_normal_seed2.png
+2026-11-17 21:18:25,Normal,3,trapezoidal,250,245,98.0,25.72,5.0,spike_trains_normal_seed3.pkl,grafico_normal_seed3.png

@@ -1,0 +1,58 @@
+# Parâmetros da Condição DPN (Neuropatia Diabética Periférica)
+# Baseado em: Favretto et al. (2023) - JEK & MyoGen (2026)
+# Músculo: Tibial Anterior (TA)
+
+condicao: "DPN"
+
+# --- Modelo de Força e Recrutamento ---
+# Redução de força e perda de unidades motoras
+forca_minima_N: 0.0286
+forca_maxima_N: 2.86
+razao_forca: 100.0
+
+# --- Propriedades Contráteis e Condução ---
+tempo_contracao_minimo_ms: 35.0
+tempo_contracao_maximo_ms: 154.0
+fator_espalhamento_tempo: 3.0
+
+# Condução nervosa reduzida (queda de ~18% no grupo severo - Favretto 2023)
+velocidade_conducao_minima_m_s: 36.08
+velocidade_conducao_maxima_m_s: 43.46
+
+# --- Populações Neuronais ---
+# Perda de unidades motoras e redução de drive cortical
+numero_motoneuronios: 250
+numero_neuronios_corticoespinhais: 200
+
+# --- Comando Descendente (Contração Isométrica Trapezoidal) ---
+# Redução de ~18% na taxa de disparo em relação ao controle
+comando_descendente:
+  tipo: "trapezoidal"           
+  nivel_platô_pps: 28.7          # ~18% menor que o Normal (35.0 -> 28.7 pps)
+  tempo_subida_s: 1.0            # Rampa de subida (1 s)
+  tempo_plato_s: 3.0             # Platô mantido (3 s)
+  tempo_descida_s: 1.0           # Rampa de descida (1 s)
+  ruido_std: 1.0                 # Maior variabilidade neuromuscular
+
+# --- Controle de Execuções e Sementes ---
+simulacao:
+  execucoes: 2               
+  seed_inicial: 1               
+  duracao_s: 5.0                 
+  salvar_figuras: true 
+
+# --- Grade de Eletrodos de Alta Densidade (HD-sEMG) ---
+eletrodos:
+  linhas: 8                      
+  colunas: 4         
+  distancia_intereletrodo_mm: 8.0 
+  raio_eletrodo_mm: 1.0         
+  modo_diferenciacao: "monopolar"
+  frequencia_amostragem_hz: 2000.0 # 2000 Hz real de aquisição
+
+# --- Parâmetros Anatômicos do Músculo Tibial Anterior ---
+musculo:
+  raio_musculo_mm: 4.9
+  densidade_fibras_mm2: 400.0
+  raio_osso_mm: 1.0
+  espessura_gordura_mm: 6.5      # Tecido subcutâneo medido por Favretto et al. para DPN (6.5 ± 2.7 mm)

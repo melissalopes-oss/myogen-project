@@ -1,0 +1,56 @@
+# Parâmetros da Condição NORMAL (Controle Saudável)
+# Baseado em: Favretto et al. (2023) - JEK & MyoGen (2026)
+# Músculo: Tibial Anterior (TA)
+
+condicao: "Normal"
+
+# --- Modelo de Força e Recrutamento ---
+forca_minima_N: 0.04
+forca_maxima_N: 4.0
+razao_forca: 100.0
+
+# --- Propriedades Contráteis e Condução ---
+tempo_contracao_minimo_ms: 25.0
+tempo_contracao_maximo_ms: 110.0
+fator_espalhamento_tempo: 3.0
+
+# Condução nervosa (m/s)
+velocidade_conducao_minima_m_s: 44.0
+velocidade_conducao_maxima_m_s: 53.0
+
+# --- Populações Neuronais ---
+numero_motoneuronios: 250
+numero_neuronios_corticoespinhais: 400
+
+# --- Comando Descendente (Contração Isométrica Trapezoidal) ---
+# Contração submáxima com rampa de subida, platô estável e rampa de descida
+comando_descendente:
+  tipo: "trapezoidal"            
+  nivel_platô_pps: 35.0          # Taxa média de ativação correspondente a ~30% CVM
+  tempo_subida_s: 1.0            # Rampa de subida (1 s)
+  tempo_plato_s: 3.0             # Platô mantido (3 s para simulação ágil; experimental usou 20 s)
+  tempo_descida_s: 1.0           # Rampa de descida (1 s)
+  ruido_std: 1.0                 # Variabilidade fisiológica estocástica
+
+# --- Controle de Execuções e Sementes ---
+simulacao:
+  execucoes: 3              
+  seed_inicial: 1                
+  duracao_s: 5.0                 
+  salvar_figuras: true          
+
+# --- Grade de Eletrodos de Alta Densidade (HD-sEMG) ---
+eletrodos:
+  linhas: 8                      
+  colunas: 4                     
+  distancia_intereletrodo_mm: 8.0 # IED real = 8 mm
+  raio_eletrodo_mm: 1.0          # Diâmetro de 2 mm -> raio de 1 mm
+  modo_diferenciacao: "monopolar"
+  frequencia_amostragem_hz: 2000.0 # 2000 Hz real de aquisição
+
+# --- Parâmetros Anatômicos do Músculo Tibial Anterior ---
+musculo:
+  raio_musculo_mm: 4.9
+  densidade_fibras_mm2: 400.0
+  raio_osso_mm: 1.0
+  espessura_gordura_mm: 5.7     
