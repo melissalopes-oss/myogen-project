@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "ipykernel>=7.2.0",
+    "joblib>=1.5.3",
     "jupyterlab>=4.5.7",
     "matplotlib>=3.10.9",
     "myogen[elephant]>=0.9.0",

@@ -1,0 +1,2 @@
+data_hora,condicao,seed,grade_eletrodos,total_canais,freq_amostragem_hz,duracao_s,mus_simuladas,total_fibras,rms_medio_uV,pico_a_pico_medio_uV,arquivo_csv_sinais,arquivo_grafico
+2026-12-02 13:34:31,DPN,1,8x4,32,2000.0,5.0,20,28924,162.97,3419.16,hdsemg_sinais_dpn_seed1_8x4.csv,hdsemg_dpn_seed1_8x4.png
