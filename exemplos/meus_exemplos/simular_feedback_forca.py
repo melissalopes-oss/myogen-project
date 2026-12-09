@@ -12,8 +12,12 @@ A cada passo de integração (dt = 0,1 ms):
        limitado a [0, drive_maximo_pps], com anti-windup no integrador.
     5. O comando alimenta os neurônios corticoespinhais (DescendingDrive__Pool).
 
-Parâmetros no bloco `feedback_forca` do YAML. Os spike trains são salvos no
-mesmo formato do simular_artigo.py (podem alimentar o simular_hd_semg.py).
+Parâmetros no bloco `feedback_forca` do YAML. A força-alvo F_alvo(t) é definida em
+`feedback_forca.referencia`: trapezoidal, senoide, quadrada, triangular,
+dente_de_serra ou pontos (perfil livre, linear ou em degraus). Para trocar a forma
+de onda basta mudar `referencia.tipo`; os parâmetros de cada tipo ficam no
+sub-bloco de mesmo nome. Os spike trains são salvos no mesmo formato do
+simular_artigo.py (podem alimentar o simular_hd_semg.py).
 
 Uso:
     uv run python exemplos/meus_exemplos/simular_feedback_forca.py settings/parametros_normal.yaml
@@ -56,14 +60,132 @@ def carregar_parametros(caminho_yaml: str) -> dict:
         return yaml.safe_load(f)
 
 
-def perfil_trapezoidal(
-    time_s: np.ndarray, nivel: float, t_subida: float, t_plato: float, t_descida: float
-) -> np.ndarray:
-    """Trapézio sem ruído: rampa de subida, platô e rampa de descida."""
-    t1 = t_subida
-    t2 = t_subida + t_plato
-    t3 = t2 + t_descida
-    return np.interp(time_s, [0.0, t1, t2, t3], [0.0, nivel, nivel, 0.0], right=0.0)
+TIPOS_PERIODICOS = ("senoide", "quadrada", "triangular", "dente_de_serra")
+TIPOS_REFERENCIA = ("trapezoidal", *TIPOS_PERIODICOS, "pontos")
+
+
+def _obrigatorio(params: dict, chave: str, tipo: str) -> float:
+    if chave not in params:
+        raise ValueError(
+            f"feedback_forca.referencia: o tipo '{tipo}' exige '{chave}' "
+            f"(no bloco referencia ou no sub-bloco referencia.{tipo})"
+        )
+    return params[chave]
+
+
+def _onda_unitaria(tipo: str, tau_s: np.ndarray, params: dict) -> np.ndarray:
+    """Onda periódica entre -1 e +1. Fase 0: senoide/triangular começam em 0 subindo,
+    quadrada começa no nível alto, dente de serra começa no mínimo."""
+    freq_hz = float(_obrigatorio(params, "frequencia_hz", tipo))
+    fase = np.mod(freq_hz * tau_s + float(params.get("fase_graus", 0.0)) / 360.0, 1.0)
+    if tipo == "senoide":
+        return np.sin(2 * np.pi * fase)
+    if tipo == "quadrada":
+        ciclo = float(params.get("ciclo_trabalho", 0.5))
+        if not 0.0 < ciclo < 1.0:
+            raise ValueError("feedback_forca.referencia.quadrada.ciclo_trabalho deve estar entre 0 e 1")
+        return np.where(fase < ciclo, 1.0, -1.0)
+    if tipo == "triangular":
+        return (2.0 / np.pi) * np.arcsin(np.sin(2 * np.pi * fase))
+    return 2.0 * fase - 1.0  # dente_de_serra
+
+
+def gerar_referencia(cfg_ref: dict, dt_s: float) -> tuple[np.ndarray, np.ndarray, dict]:
+    """
+    Gera a força-alvo (N) a partir do bloco `feedback_forca.referencia` do YAML.
+
+    O perfil tem três trechos: rampa de 0 N até o valor inicial da onda
+    (tempo_subida_s), a onda em si (duracao_s) e rampa do valor final até 0 N
+    (tempo_descida_s). Os parâmetros do sub-bloco com o nome do tipo têm
+    prioridade sobre os do bloco `referencia`.
+
+    Retorna (tempo_s, forca_ref_N, info), com info contendo tipo, descrição e o
+    intervalo [t_inicio_onda_s, t_fim_onda_s).
+    """
+    if not cfg_ref or "tipo" not in cfg_ref:
+        raise ValueError("Defina feedback_forca.referencia.tipo no YAML")
+    tipo = str(cfg_ref["tipo"]).lower()
+    if tipo not in TIPOS_REFERENCIA:
+        raise ValueError(f"referencia.tipo '{tipo}' inválido. Opções: {', '.join(TIPOS_REFERENCIA)}")
+
+    comuns = {k: v for k, v in cfg_ref.items() if not isinstance(v, dict)}
+    params = {**comuns, **(cfg_ref.get(tipo) or {})}
+
+    t_subida = float(params.get("tempo_subida_s", 0.0))
+    t_descida = float(params.get("tempo_descida_s", 0.0))
+
+    if tipo == "pontos":
+        tempos = np.asarray(_obrigatorio(params, "tempos_s", tipo), dtype=float)
+        valores = np.asarray(_obrigatorio(params, "valores_N", tipo), dtype=float)
+        if tempos.size != valores.size or tempos.size < 2:
+            raise ValueError("referencia.pontos: tempos_s e valores_N precisam ter o mesmo tamanho (>= 2)")
+        if tempos[0] != 0.0 or np.any(np.diff(tempos) < 0):
+            raise ValueError("referencia.pontos: tempos_s deve começar em 0 e ser não decrescente")
+        duracao = float(tempos[-1])
+        interpolacao = str(params.get("interpolacao", "linear")).lower()
+        if interpolacao not in ("linear", "degrau"):
+            raise ValueError("referencia.pontos.interpolacao deve ser 'linear' ou 'degrau'")
+
+        def onda(tau):
+            if interpolacao == "linear":
+                return np.interp(tau, tempos, valores)
+            # degrau: mantém o valor do último ponto até o próximo
+            idx = np.searchsorted(tempos, tau, side="right") - 1
+            return valores[np.clip(idx, 0, valores.size - 1)]
+
+        descricao = f"pontos ({interpolacao}, {tempos.size} pontos)"
+    else:
+        duracao = float(_obrigatorio(params, "duracao_s", tipo))
+        if tipo == "trapezoidal":
+            nivel = float(_obrigatorio(params, "nivel_N", tipo))
+
+            def onda(tau):
+                return np.full_like(tau, nivel)
+
+            descricao = f"trapezoidal {nivel:g} N"
+        else:
+            media = float(_obrigatorio(params, "media_N", tipo))
+            amplitude = float(_obrigatorio(params, "amplitude_N", tipo))
+            freq_hz = float(_obrigatorio(params, "frequencia_hz", tipo))
+
+            def onda(tau):
+                return media + amplitude * _onda_unitaria(tipo, tau, params)
+
+            descricao = f"{tipo} {media:g} ± {amplitude:g} N, {freq_hz:g} Hz"
+            if tipo == "quadrada":
+                descricao += f", ciclo {float(params.get('ciclo_trabalho', 0.5)):g}"
+
+    duracao_total = t_subida + duracao + t_descida
+    n_passos = int(round(duracao_total / dt_s))
+    time_s = np.arange(n_passos) * dt_s
+
+    t_fim_onda = t_subida + duracao
+    forca_ref = np.zeros(n_passos)
+    m_subida = time_s < t_subida
+    m_onda = (time_s >= t_subida) & (time_s < t_fim_onda)
+    m_descida = time_s >= t_fim_onda
+    v_inicio = float(onda(np.array([0.0]))[0])
+    forca_ref[m_subida] = v_inicio * time_s[m_subida] / t_subida if t_subida > 0 else 0.0
+    forca_ref[m_onda] = onda(time_s[m_onda] - t_subida)
+    # A descida parte da última amostra da onda (evita salto no início de um novo período)
+    v_fim = float(forca_ref[m_onda][-1]) if np.any(m_onda) else v_inicio
+    if t_descida > 0:
+        forca_ref[m_descida] = v_fim * (1.0 - (time_s[m_descida] - t_fim_onda) / t_descida)
+
+    if np.any(forca_ref < 0):
+        print(
+            f"[AVISO] A referência '{descricao}' tem valores negativos "
+            f"(mínimo {forca_ref.min():.1f} N); cortados em 0 N. Aumente media_N ou reduza amplitude_N."
+        )
+        forca_ref = np.clip(forca_ref, 0.0, None)
+
+    info = {
+        "tipo": tipo,
+        "descricao": descricao,
+        "t_inicio_onda_s": t_subida,
+        "t_fim_onda_s": t_fim_onda,
+    }
+    return time_s, forca_ref, info
 
 
 class ForcaOnline:
@@ -144,7 +266,21 @@ class ControladorPI:
 
 
 def registrar_resumo_csv(caminho_csv: Path, dados: dict) -> None:
-    """Acrescenta uma linha ao histórico de simulações em malha fechada."""
+    """Acrescenta uma linha ao histórico de simulações em malha fechada.
+
+    Se o cabeçalho do arquivo existente for diferente (colunas novas), o arquivo é
+    reescrito com a união das colunas, deixando vazias as que faltam nas linhas antigas.
+    """
+    if caminho_csv.exists():
+        with open(caminho_csv, "r", newline="", encoding="utf-8") as f:
+            cabecalho = next(csv.reader(f), [])
+        if cabecalho != list(dados.keys()):
+            antigo = pd.read_csv(caminho_csv, dtype=str, keep_default_na=False)
+            colunas = list(dados.keys()) + [c for c in antigo.columns if c not in dados]
+            novo = pd.concat([antigo, pd.DataFrame([dados]).astype(str)], ignore_index=True)
+            novo.reindex(columns=colunas).fillna("").to_csv(caminho_csv, index=False)
+            return
+
     arquivo_existe = caminho_csv.exists()
     with open(caminho_csv, "a", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=list(dados.keys()))
@@ -177,21 +313,17 @@ def executar_rodada_feedback(
     dt_ms = float(timestep.magnitude)
     dt_s = dt_ms / 1000.0
 
-    t_subida = float(cfg_cmd.get("tempo_subida_s", 1.0))
-    t_plato = float(cfg_cmd.get("tempo_plato_s", 3.0))
-    t_descida = float(cfg_cmd.get("tempo_descida_s", 1.0))
-    duracao_s = t_subida + t_plato + t_descida
-    n_passos = int(round(duracao_s / dt_s))
-    time_s = np.arange(n_passos) * dt_s
+    time_s, forca_ref, info_ref = gerar_referencia(cfg_fb.get("referencia"), dt_s)
+    n_passos = len(time_s)
+    duracao_s = n_passos * dt_s
+    forca_pico_N = float(forca_ref.max())
 
-    forca_alvo_N = float(cfg_fb.get("forca_alvo_N", 20.0))
-    forca_ref = perfil_trapezoidal(time_s, forca_alvo_N, t_subida, t_plato, t_descida)
-
+    # Feedforward com a forma da referência, escalado para valer nivel_platô_pps no pico
     nivel_ff = float(cfg_cmd.get("nivel_platô_pps", cfg_cmd.get("nivel_plato_pps", 35.0)))
     usar_ff = bool(cfg_fb.get("usar_feedforward", True)) or not malha_fechada
     drive_ff = (
-        perfil_trapezoidal(time_s, nivel_ff, t_subida, t_plato, t_descida)
-        if usar_ff
+        nivel_ff * forca_ref / forca_pico_N
+        if usar_ff and forca_pico_N > 0
         else np.zeros(n_passos)
     )
     ruido = get_random_generator().normal(0.0, float(cfg_cmd.get("ruido_std", 1.0)), n_passos)
@@ -203,7 +335,8 @@ def executar_rodada_feedback(
     drive_max = float(cfg_fb.get("drive_maximo_pps", 150.0))
     controlador = ControladorPI(kp, ki, dt_s, u_min=0.0, u_max=drive_max)
 
-    print(f"   Força-alvo no platô: {forca_alvo_N:.2f} N | Feedforward: {nivel_ff if usar_ff else 0:.1f} pps")
+    print(f"   Referência: {info_ref['descricao']} | Duração: {duracao_s:.2f} s")
+    print(f"   Força-alvo de pico: {forca_pico_N:.2f} N | Feedforward: {nivel_ff if usar_ff else 0:.1f} pps")
     if malha_fechada:
         print(f"   PI: Kp={kp} pps/N, Ki={ki} pps/(N.s) | Atraso do feedback: {atraso_fb_ms} ms")
 
@@ -325,7 +458,9 @@ def executar_rodada_feedback(
     ]
     spike_train_block.segments.append(mn_segment)
 
-    sufixo = f"{condicao_nome.lower()}_{modo}_seed{seed}"
+    # O tipo da referência entra no nome (exceto no trapézio, para manter os nomes antigos)
+    rotulo_ref = "" if info_ref["tipo"] == "trapezoidal" else f"_{info_ref['tipo']}"
+    sufixo = f"{condicao_nome.lower()}_{modo}{rotulo_ref}_seed{seed}"
     arquivo_spikes = f"spike_trains_{sufixo}.pkl"
     joblib.dump(spike_train_block, save_path / arquivo_spikes)
 
@@ -342,32 +477,49 @@ def executar_rodada_feedback(
         }
     ).to_csv(save_path / arquivo_series, index=False, float_format="%.5f")
 
-    # 7. Métricas no platô (descarta 0,5 s iniciais de transitório)
-    inicio_janela = t_subida + min(0.5, t_plato / 2)
-    janela = (time_s >= inicio_janela) & (time_s < t_subida + t_plato)
+    # 7. Métricas na janela de análise: trecho da onda (platô, no trapézio), sem o
+    #    transitório inicial de descarte_transitorio_s
+    t_ini_onda = info_ref["t_inicio_onda_s"]
+    t_fim_onda = info_ref["t_fim_onda_s"]
+    descarte_s = float(cfg_fb.get("descarte_transitorio_s", 0.5))
+    inicio_janela = t_ini_onda + min(descarte_s, (t_fim_onda - t_ini_onda) / 2)
+    janela = (time_s >= inicio_janela) & (time_s < t_fim_onda)
     forca_plato = forca_N[janela]
+    erro_plato = forca_ref[janela] - forca_plato
     forca_media = float(np.mean(forca_plato))
-    cv_forca = float(np.std(forca_plato) / forca_media * 100) if forca_media > 0 else float("nan")
-    rmse = float(np.sqrt(np.mean((forca_plato - forca_ref[janela]) ** 2)))
+    rmse = float(np.sqrt(np.mean(erro_plato**2)))
+    erro_medio = float(np.mean(erro_plato))
     drive_medio = float(np.mean(drive[janela]))
+    # CV da força só faz sentido com alvo constante; com alvo variável use o RMSE
+    ref_constante = np.ptp(forca_ref[janela]) < 1e-9
+    cv_forca = (
+        float(np.std(forca_plato) / forca_media * 100)
+        if ref_constante and forca_media > 0
+        else float("nan")
+    )
 
     mn_ativos = [st for st in mn_segment.spiketrains if len(st) > 0]
     taxa_media = float(np.mean([len(st) / duracao_s for st in mn_ativos])) if mn_ativos else 0.0
 
-    print(f"\n[RESULTADO] Força média no platô: {forca_media:.2f} N (alvo {forca_alvo_N:.2f} N)")
-    print(f"[RESULTADO] CV da força no platô: {cv_forca:.2f} % | RMSE: {rmse:.3f} N")
-    print(f"[RESULTADO] Drive médio no platô: {drive_medio:.2f} pps")
+    alvo_medio = float(np.mean(forca_ref[janela]))
+    print(f"\n[RESULTADO] Janela de análise: {inicio_janela:.2f}–{t_fim_onda:.2f} s")
+    print(f"[RESULTADO] Força média: {forca_media:.2f} N (alvo médio {alvo_medio:.2f} N)")
+    texto_cv = f"CV da força: {cv_forca:.2f} % | " if ref_constante else ""
+    print(f"[RESULTADO] {texto_cv}RMSE: {rmse:.3f} N | Erro médio: {erro_medio:.3f} N")
+    print(f"[RESULTADO] Drive médio: {drive_medio:.2f} pps")
     print(f"[RESULTADO] MNs ativos: {len(mn_ativos)}/{len(mn_segment.spiketrains)} | Taxa média: {taxa_media:.2f} Hz")
 
     # 8. Figura
     fig, axes = plt.subplots(4, 1, figsize=(14, 12), sharex=True)
     fig.suptitle(
-        f"Feedback de força ({modo.replace('_', ' ')}): {condicao_nome} | Seed {seed}",
+        f"Feedback de força ({modo.replace('_', ' ')}): {condicao_nome} | Seed {seed}\n"
+        f"Referência: {info_ref['descricao']}",
         fontsize=16,
         fontweight="bold",
     )
     axes[0].plot(time_s, forca_ref, "k--", linewidth=1.5, label="Alvo")
     axes[0].plot(time_s, forca_N, "C1", linewidth=1.5, label="Força simulada")
+    axes[0].axvspan(inicio_janela, t_fim_onda, color="0.5", alpha=0.12, label="Janela de análise")
     axes[0].set_ylabel("Força (N)")
     axes[0].legend(loc="upper right")
 
@@ -406,14 +558,16 @@ def executar_rodada_feedback(
             "condicao": condicao_nome,
             "seed": seed,
             "modo": modo,
-            "forca_alvo_N": forca_alvo_N,
+            "referencia": info_ref["descricao"],
+            "forca_alvo_N": round(forca_pico_N, 3),
             "kp_pps_por_N": kp if malha_fechada else "",
             "ki_pps_por_N_s": ki if malha_fechada else "",
             "atraso_feedback_ms": atraso_fb_ms if malha_fechada else "",
             "feedforward_pps": nivel_ff if usar_ff else 0.0,
             "forca_media_plato_N": round(forca_media, 3),
-            "cv_forca_plato_pct": round(cv_forca, 3),
+            "cv_forca_plato_pct": round(cv_forca, 3) if ref_constante else "",
             "rmse_plato_N": round(rmse, 4),
+            "erro_medio_plato_N": round(erro_medio, 4),
             "drive_medio_plato_pps": round(drive_medio, 3),
             "motoneuronios_ativos": len(mn_ativos),
             "taxa_media_mn_hz": round(taxa_media, 2),

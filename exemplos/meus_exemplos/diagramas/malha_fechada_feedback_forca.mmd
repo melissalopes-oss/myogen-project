@@ -1,0 +1,36 @@
+flowchart LR
+    REF["Força-alvo<br/>F_alvo(t)<br/><small>referencia</small>"]
+    OUT(["Força<br/>F(t)"])
+
+    subgraph CTRL["Córtex: controlador (Python, a cada 0,1 ms)"]
+        direction LR
+        SOMA(("Σ"))
+        PI["Controlador PI<br/>Kp·e + Ki·∫e dt<br/><small>anti-windup</small>"]
+        FF["Feedforward<br/><small>usar_feedforward</small>"]
+        RUI["Ruído<br/><small>ruido_std</small>"]
+        SOMA2(("Σ"))
+        SAT["Saturação<br/>0 ≤ u ≤ <small>drive_maximo_pps</small>"]
+    end
+
+    subgraph REDE["Rede neural (NEURON)"]
+        DD["Neurônios<br/>corticoespinhais<br/><small>Poisson</small>"]
+        MN["Motoneurônios<br/>α"]
+    end
+
+    subgraph MUSC["Músculo (ForcaOnline)"]
+        FOR["Soma de twitches<br/>de Fuglevand<br/>× ganho não linear"]
+    end
+
+    ATR["Atraso do<br/>feedback<br/><small>atraso_feedback_ms</small>"]
+
+    REF -- "(+)" --> SOMA
+    SOMA -- "e(t)" --> PI --> SOMA2
+    REF -.-> FF -.-> SOMA2
+    RUI --> SOMA2
+    SOMA2 --> SAT
+    SAT -- "u(t)<br/>pps" --> DD
+    DD -- "disparos" --> MN
+    MN -- "disparos<br/>+ 1 ms + axonal" --> FOR
+    FOR --> OUT
+    FOR --> ATR
+    ATR -- "(−) F(t − atraso)" --> SOMA

@@ -60,9 +60,61 @@ musculo:
 # --- Controle de Força em Malha Fechada (Feedback Visual - Artigo p. 12) ---
 feedback_forca:
   ativo: true                    # false = malha aberta
-  forca_alvo_N: 400.0            # força-alvo no platô (N) — mesma força-alvo do Normal para comparação
-  kp_pps_por_N: 0.01             # ganho proporcional reduzido para evitar oscilação com atraso de 60 ms
-  ki_pps_por_N_s: 0.1            # ganho integral para sustentar a força no alvo sem erro estacionário
+  kp_pps_por_N: 0.5             # ganho proporcional reduzido para evitar oscilação com atraso de 60 ms
+  ki_pps_por_N_s: 0.05            # ganho integral para sustentar a força no alvo sem erro estacionário
   atraso_feedback_ms: 60.0       # atraso visual do feedback (60 ms no artigo)
-  usar_feedforward: false        # true soma o trapézio de nivel_platô_pps ao controlador
+  usar_feedforward: false        # true soma ao PI um feedforward com a forma da referência (pico = nivel_platô_pps)
   drive_maximo_pps: 150.0        # saturação do comando descendente
+  descarte_transitorio_s: 0.5    # início da onda descartado nas métricas (força média, CV, RMSE)
+
+  # Força-alvo F_alvo(t). Para trocar a forma de onda, mude só o `tipo`.
+  # Perfil: rampa de 0 N até o valor inicial da onda (tempo_subida_s) -> onda (duracao_s)
+  #         -> rampa do valor final da onda até 0 N (tempo_descida_s).
+  # Os tempos abaixo valem para todos os tipos; qualquer chave repetida dentro do
+  # sub-bloco de um tipo tem prioridade.
+  referencia:
+    tipo: "trapezoidal"          # trapezoidal | senoide | quadrada | triangular | dente_de_serra | pontos
+    tempo_subida_s: 1.0
+    duracao_s: 3.0               # no trapézio, é o platô
+    tempo_descida_s: 1.0
+
+    trapezoidal:
+      nivel_N: 10000             # força-alvo no platô (N)
+
+    # Ondas periódicas: variam entre media_N - amplitude_N e media_N + amplitude_N.
+    # Mantenha media_N >= amplitude_N para não haver força negativa (valores < 0 são cortados em 0 N).
+    senoide:                     # fase 0: começa na média, subindo
+      media_N: 300.0
+      amplitude_N: 100.0
+      frequencia_hz: 0.25
+      fase_graus: 0.0
+      duracao_s: 4.0             # 2 ciclos
+
+    quadrada:                    # fase 0: começa no nível alto
+      media_N: 300.0
+      amplitude_N: 100.0
+      frequencia_hz: 0.25
+      fase_graus: 0.0
+      ciclo_trabalho: 0.5        # fração do período no nível alto (0 a 1)
+      duracao_s: 4.0             # 1 ciclo
+
+    triangular:                  # fase 0: começa na média, subindo
+      media_N: 300.0
+      amplitude_N: 100.0
+      frequencia_hz: 0.5
+      fase_graus: 0.0
+      duracao_s: 4.0
+
+    dente_de_serra:              # fase 0: começa no mínimo e sobe até o máximo a cada período
+      media_N: 300.0
+      amplitude_N: 100.0
+      frequencia_hz: 0.5
+      fase_graus: 0.0
+      duracao_s: 4.0
+
+    # Perfil livre: pares (tempo, força) a partir de t = 0 (início da onda); o último ponto marca o fim.
+    # linear = interpola entre os pontos; degrau = mantém cada valor até o próximo ponto.
+    pontos:
+      interpolacao: "degrau"
+      tempos_s:  [0.0,   1.0,   2.0,   3.0,   4.0]
+      valores_N: [200.0, 400.0, 100.0, 300.0, 300.0]
