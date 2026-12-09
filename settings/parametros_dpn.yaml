@@ -56,3 +56,13 @@ musculo:
   densidade_fibras_mm2: 400.0
   raio_osso_mm: 1.0
   espessura_gordura_mm: 6.5      # Tecido subcutâneo medido por Favretto et al. para DPN (6.5 ± 2.7 mm)
+
+# --- Controle de Força em Malha Fechada (Feedback Visual - Artigo p. 12) ---
+feedback_forca:
+  ativo: true                    # false = malha aberta
+  forca_alvo_N: 400.0            # força-alvo no platô (N) — mesma força-alvo do Normal para comparação
+  kp_pps_por_N: 0.01             # ganho proporcional reduzido para evitar oscilação com atraso de 60 ms
+  ki_pps_por_N_s: 0.1            # ganho integral para sustentar a força no alvo sem erro estacionário
+  atraso_feedback_ms: 60.0       # atraso visual do feedback (60 ms no artigo)
+  usar_feedforward: false        # true soma o trapézio de nivel_platô_pps ao controlador
+  drive_maximo_pps: 150.0        # saturação do comando descendente

@@ -196,9 +196,9 @@ def executar_rodada_feedback(
     )
     ruido = get_random_generator().normal(0.0, float(cfg_cmd.get("ruido_std", 1.0)), n_passos)
 
-    kp = float(cfg_fb.get("kp_pps_por_N", 1.0))
-    ki = float(cfg_fb.get("ki_pps_por_N_s", 10.0))
-    atraso_fb_ms = float(cfg_fb.get("atraso_feedback_ms", 40.0))
+    kp = float(cfg_fb.get("kp_pps_por_N", 0.005))
+    ki = float(cfg_fb.get("ki_pps_por_N_s", 0.0))
+    atraso_fb_ms = float(cfg_fb.get("atraso_feedback_ms", 60.0))
     atraso_passos = int(round(atraso_fb_ms / dt_ms))
     drive_max = float(cfg_fb.get("drive_maximo_pps", 150.0))
     controlador = ControladorPI(kp, ki, dt_s, u_min=0.0, u_max=drive_max)
@@ -241,27 +241,24 @@ def executar_rodada_feedback(
     fator_N = parametros["forca_minima_N"] / force_model.peak_twitch_forces__unitless[0]
     forca = ForcaOnline(force_model, dt_ms=dt_ms, n_passos=n_passos, fator_N=fator_N)
 
-    # 4. Rede: DD -> aMN, e cada disparo de aMN -> twitch no modelo de força
+    # 4. Rede: DD -> aMN, e gravação direta em vetores do NEURON (sem callback Python)
     network = Network({"DD": descending_drive_pool, "aMN": motor_neuron_pool})
     network.connect(source="DD", target="aMN", probability=0.5, weight__uS=0.15 * pq.uS)
     network.connect_from_external(source="cortical_input", target="DD", weight__uS=1.0 * pq.uS)
     dd_netcons = network.get_netcons("cortical_input", "DD")
 
-    def disparo_mu(i: int, modelo_forca: ForcaOnline, atraso_ms: float) -> None:
-        # atraso_ms = 1 ms + condução axonal (calculado pelo MyoGen)
-        modelo_forca.adicionar_disparo(i, h.t, atraso_ms)
-
-    network.connect_to_muscle(
-        "aMN", muscle=forca, activation_callback=disparo_mu, threshold__mV=50 * pq.mV
-    )
-
-    mn_spike_recorders = []
-    for cell in motor_neuron_pool:
-        rec = h.Vector()
+    # Atraso neuromuscular = 1 ms sináptico + atraso axonal (mesma regra do MyoGen)
+    atrasos_ms = [1.0 + float(cell.axon_delay__ms.magnitude) for cell in motor_neuron_pool]
+    tvec_mn = h.Vector()
+    idvec_mn = h.Vector()
+    mn_netcons = []
+    for i, cell in enumerate(motor_neuron_pool):
         nc = h.NetCon(cell.soma(0.5)._ref_v, None, sec=cell.soma)
         nc.threshold = 50
-        nc.record(rec)
-        mn_spike_recorders.append(rec)
+        nc.record(tvec_mn, idvec_mn, i)
+        mn_netcons.append(nc)
+    mn_spike_times = [[] for _ in range(len(motor_neuron_pool))]
+    ultimo_spike_idx = 0
 
     # 5. Simulação com o laço de controle
     h.load_file("stdrun.hoc")
@@ -298,9 +295,19 @@ def executar_rodada_feedback(
                         dd_netcons[dd_cell.pool__ID].event(t_evento)
 
             h.fadvance()
+
+            n_spikes = len(tvec_mn)
+            while ultimo_spike_idx < n_spikes:
+                i_mn = int(idvec_mn[ultimo_spike_idx])
+                t_spk = float(tvec_mn[ultimo_spike_idx])
+                forca.adicionar_disparo(i_mn, t_spk, atrasos_ms[i_mn])
+                mn_spike_times[i_mn].append(t_spk)
+                ultimo_spike_idx += 1
+
             pbar.update(1)
 
     forca_N = forca.serie.copy()
+    mn_netcons.clear()
 
     # 6. Spike trains (mesmo formato do simular_artigo.py)
     simulation_time = duracao_s * pq.s
@@ -308,13 +315,13 @@ def executar_rodada_feedback(
     mn_segment = Segment(name="Motor Neurons")
     mn_segment.spiketrains = [
         SpikeTrain(
-            (np.array(rec.as_numpy()) * pq.ms).rescale(pq.s),
+            (np.array(spk_times) * pq.ms).rescale(pq.s),
             t_stop=simulation_time,
             sampling_rate=(1 / timestep).rescale(pq.Hz),
             sampling_period=timestep,
             name=f"MN_{i}",
         )
-        for i, rec in enumerate(mn_spike_recorders)
+        for i, spk_times in enumerate(mn_spike_times)
     ]
     spike_train_block.segments.append(mn_segment)
 
