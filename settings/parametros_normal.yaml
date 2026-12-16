@@ -58,8 +58,8 @@ musculo:
 # --- Controle de Força em Malha Fechada (Feedback Visual - Artigo p. 12) ---
 feedback_forca:
   ativo: true                    # false = malha aberta
-  kp_pps_por_N: 0.01             # ganho proporcional reduzido para evitar oscilação com atraso de 60 ms
-  ki_pps_por_N_s: 0.1            # ganho integral para sustentar a força no alvo sem erro estacionário
+  kp_pps_por_N: 0.003            # ganho proporcional menor para não amplificar oscilação de baixa frequência
+  ki_pps_por_N_s: 0.12           # ganho integral para atingir e sustentar 10% MVC no platô
   atraso_feedback_ms: 60.0       # atraso visual do feedback (60 ms no artigo)
   usar_feedforward: false        # true soma ao PI um feedforward com a forma da referência (pico = nivel_platô_pps)
   drive_maximo_pps: 150.0        # saturação do comando descendente
@@ -77,7 +77,7 @@ feedback_forca:
     tempo_descida_s: 1.0
 
     trapezoidal:
-      nivel_N: 400.0             # força-alvo no platô (N)
+      nivel_N: 183.8             # 10% da MVC Normal (1837.55 N)
 
     # Ondas periódicas: variam entre media_N - amplitude_N e media_N + amplitude_N.
     # Mantenha media_N >= amplitude_N para não haver força negativa (valores < 0 são cortados em 0 N).
